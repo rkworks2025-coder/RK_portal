@@ -92,3 +92,28 @@ function getCsvUrl(gid) {
   if (!config) return null;
   return `https://docs.google.com/spreadsheets/d/${config.ssId}/export?format=csv&gid=${gid || 0}`;
 }
+
+
+// ================================================================
+// RK_JOBS 待ち行列（自宅PCランナー）への投入
+//   ボタンはGitHubを直接叩く代わりに、ここへ仕事を積む。
+//   自宅PCの rk_runner.py が拾って該当リポジトリをローカル実行する。
+//   ※GASのCORS事情に合わせGETで送る（既存callGASと同方式）。
+// ================================================================
+const RK_JOBS_URL = "https://script.google.com/macros/s/AKfycbzhkRKNTbsJHi6zy1iSk9guhiCkM6ztf0Hj6nQHjnJDcyuP6WrjSQwrHtaisktM067lEw/exec";
+const RK_JOBS_KEY = "rkjobs1";
+
+async function enqueueRkJob(type, operator, params, requestId) {
+  const q = new URLSearchParams({
+    action: "enqueue", key: RK_JOBS_KEY,
+    type: type, operator: operator || "",
+    params: JSON.stringify(params || {}),
+    requestId: requestId || ""
+  });
+  const url = RK_JOBS_URL + "?" + q.toString() + "&_=" + Date.now();
+  const res = await fetch(url, { method: "GET", mode: "cors", cache: "no-store" });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "enqueue failed");
+  return data;
+}

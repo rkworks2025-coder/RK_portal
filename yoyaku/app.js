@@ -94,16 +94,11 @@ function startPatrol() {
   // 現在選択中のPWモード（mode1/mode2）をGAS経由でmain.pyまで連携する
   const pwMode = (typeof getCurrentPwMode === "function" ? getCurrentPwMode() : null) || "mode1";
 
-  callGAS('triggerGitHubAction', { targetArea: select.value, pwMode })
-    .then(res => {
-      if (res === 'OK') { 
-        btn.textContent = '巡回中...'; 
-        startWatchingProgress(); 
-      } else { 
-        alert('エラー: ' + res); 
-        resetButton(); 
-      }
-    })
+  const jobType = (select.value === '144h') ? 'yoyaku_long' : 'yoyaku';
+  const operator = (typeof getCurrentUser === "function" && getCurrentUser()) ? getCurrentUser().id : "";
+  const reqId = 'yoyaku_' + Date.now();
+  enqueueRkJob(jobType, operator, { target_area: select.value, pw_mode: pwMode }, reqId)
+    .then(() => { btn.textContent = '巡回中...'; startWatchingProgress(); })
     .catch(e => { alert('通信エラー: ' + e); resetButton(); });
 }
 

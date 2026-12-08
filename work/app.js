@@ -5,6 +5,7 @@
 // version: V1N (TMA自動入力: GitHub Actions起動遅延を3分で検知しGitLabへ自動切替)
 // version: V1O (メモリ不足でアプリが落ちても作業中の状態（開錠時刻・経過時間・入力）を復元／
 //               誤フリップ検知（shared/nav-guard.js）。当面は片山のみ有効)
+// version: V1P (TMA自動入力のトリガーを自宅PCランナーの待ち行列(RK_JOBS)へ変更)
 (() => {
   // スプラッシュ画像は担当者ごとにimgフォルダ配下のサブフォルダを分ける（img/katayama, img/tojima）
   const GITHUB_IMG_API = (() => {
@@ -196,28 +197,23 @@
   // 判定はfetchの結果だけを見る方式に変更し、1回目・2回目とも最大60秒待機する。
   // 2回目はrequestIdを発行し直す（使い回しによる誤判定防止）。
   async function triggerTmaWithRetry(plate, requestId) {
-    let json = await postTmaAction("triggerTMA", plate, requestId, 60000);
-    if (json.ok) {
-      showToast("✅ TMA自動入力スタート");
-      addTmaWatch(plate); // ▼ 追加(V1N): 起動遅延の監視を開始
+    // ▼ 変更(自宅PC移設): GitHubを直接叩くのをやめ、自宅PCランナーの待ち行列(RK_JOBS)へ積む。
+    //   担当者と現在のPWモードも渡し、ランナーが該当リポジトリをローカル実行する。
+    //   完了通知は従来どおりDiscord(main.py)から届く。
+    const operator = (typeof getCurrentUser === "function" && getCurrentUser()) ? getCurrentUser().id : "";
+    const pwMode = (typeof getCurrentPwMode === "function" ? getCurrentPwMode() : null) || "mode1";
+    try {
+      await enqueueRkJob("auto_input", operator, { plate: plate, pw_mode: pwMode }, requestId);
+      showToast("✅ TMA自動入力を予約しました");
       return;
+    } catch (e) {
+      console.warn("TMA 待ち行列への送信失敗: " + e);
     }
-    console.warn("TMA 1回目失敗: " + (json.error || ""));
-
-    const retryRequestId = generateRequestId();
-    json = await postTmaAction("triggerTMA", plate, retryRequestId, 60000);
-    if (json.ok) {
-      showToast("✅ TMA自動入力スタート");
-      addTmaWatch(plate); // ▼ 追加(V1N): 起動遅延の監視を開始
-      return;
-    }
-    console.warn("TMA 2回目失敗: " + (json.error || ""));
-
-    // 2回とも失敗した時だけ、ここで初めて失敗をユーザーに知らせる
+    // 送信に失敗した時だけ、ここで初めて失敗を知らせて再送確認する
     startAlarmLoop();
     const retry = await showConfirmModal(
-      "⚠️ 自動入力失敗！",
-      "TMA自動入力の通信に失敗しました、再送しますか？",
+      "⚠️ 送信失敗！",
+      "待ち行列への送信に失敗しました、再送しますか？",
       "再送する",
       "キャンセル"
     );
