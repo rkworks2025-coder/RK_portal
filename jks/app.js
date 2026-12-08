@@ -85,38 +85,20 @@ function triggerUpdate() {
     );
   }
 
-  const payload = { action: "update", area: currentArea, requestId: generateRequestId() };
-
-  const sendPostRequest = (retryCount = 0) => {
-    const gasUrl = getGasUrl("jksSystem");
-    fetch(gasUrl, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: JSON.stringify(payload)
+  const operator = (typeof getCurrentUser === "function" && getCurrentUser()) ? getCurrentUser().id : "";
+  const pwMode = (typeof getCurrentPwMode === "function" ? getCurrentPwMode() : null) || "mode1";
+  const reqId = generateRequestId();
+  // ▼ 変更(自宅PC移設): JKSの更新は予約取得と同じスクレイプ（両シート書込）。待ち行列へ yoyaku ジョブで積む。
+  enqueueRkJob("yoyaku", operator, { target_area: currentArea || "all", pw_mode: pwMode }, reqId)
+    .then(() => {
+      showToast(`✅ ${areaLabel} 更新開始`);
+      if (pollInterval) clearInterval(pollInterval);
+      startRunWatch();
     })
-    .then(response => response.json())
-    .then(data => {
-      if (data.result === "OK") {
-        showToast(`✅ ${areaLabel} 更新開始`);
-        if (pollInterval) clearInterval(pollInterval);
-        startRunWatch(); // ★変更: GitHub Actionsの実行完了で判定（旧: setInterval(checkStatus, 30000)） 
-      } else {
-        showToast(`⚠️ エラー: ${data.error || "不明"}`);
-        resetUpdateBtn();
-      }
-    })
-    .catch(err => {
-      if (retryCount < 2) {
-        console.log(`通信エラー、リトライします (${retryCount + 1}/2)`);
-        setTimeout(() => sendPostRequest(retryCount + 1), 2000); 
-      } else {
-        showToast("❌ 通信エラー（再送失敗）");
-        resetUpdateBtn();
-      }
+    .catch(() => {
+      showToast("❌ 通信エラー（送信失敗）");
+      resetUpdateBtn();
     });
-  };
-
-  sendPostRequest();
 }
 
 // ==========================================================
@@ -131,9 +113,10 @@ const RUN_NOT_FOUND_LIMIT_MS = 180000;  // 押下後3分経っても実行が見
 const RUN_TOTAL_LIMIT_MS = 1200000;     // 押下後20分で打ち切り
 
 function startRunWatch() {
+  // ▼ 変更(自宅PC移設): GitHub実行の監視をやめ、シートの更新時刻で完了判定する（checkStatus）。
   if (pollInterval) clearInterval(pollInterval);
-  pollInterval = setInterval(checkRunStatus, 30000);
-  setTimeout(checkRunStatus, 15000);
+  pollInterval = setInterval(checkStatus, 20000);
+  setTimeout(checkStatus, 10000);
 }
 
 function checkRunStatus() {
